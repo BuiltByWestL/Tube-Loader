@@ -368,7 +368,7 @@ const fmtDur = s => { if (!s) return ""; const H = Math.floor(s / 3600), M = Mat
 const home = p => p.replace(/^([A-Za-z]:)?[\\/]Users[\\/][^\\/]+/, "~");
 
 let cfg = {}, info = null, fetchedUrl = "", folderDirty = false, resolved = null, fetchSeq = 0, resolveSeq = 0;
-const S = { theme: "auto", mode: "song", song: { thumb: true, meta: false }, video: { thumb: false, meta: false },
+const S = { theme: "auto", mode: "song", song: { thumb: true, meta: false, sort: true }, video: { thumb: false, meta: false },
   custom: { kind: "audio", afmt: "mp3", aq: "best", container: "mp4", res: "best", vcodec: "any", acodec: "any", thumb: true, meta: true, recode: false, sort: true } };
 const saveUi = debounce(() => api("config", { ui: { S } }).catch(() => {}), 400);
 const current = () => S.mode === "song" ? S.song : S.mode === "video" ? S.video : S.custom;
@@ -417,9 +417,9 @@ function chipOff(k, v) {
 }
 function opts() {
   if (S.mode === "custom") return { mode: "custom", ...S.custom, sort_artist: S.custom.sort };
-  return { mode: S.mode, ...current() };
+  return { mode: S.mode, ...current(), sort_artist: sorted() };
 }
-const sorted = () => S.mode === "song" || (S.mode === "custom" && S.custom.sort);
+const sorted = () => S.mode !== "video" && current().sort;
 const rootKind = () => (S.mode === "song" || (S.mode === "custom" && S.custom.kind === "audio")) ? "audio" : "video";
 const updateCmd = debounce(async () => { try { $("#cmdText").textContent = (await api("cmd", { opts: opts() })).cmd; } catch {} }, 60);
 const changed = () => { renderOpts(); saveUi(); };
@@ -438,7 +438,7 @@ function renderOpts() {
     if (chipOff("aq", c.aq)) c.aq = "best";
     const type = h("div", { className: "chiprow" }, h("span", { textContent: "type" }), h("div", { className: "chips" },
       ...["audio", "video"].map(v => h("button", { className: "chip" + (c.kind === v ? " on" : ""), textContent: v,
-        onclick: () => { c.kind = v; c.sort = v === "audio"; changed(); } }))));
+        onclick: () => { if (c.kind !== v) c.sort = v === "audio"; c.kind = v; changed(); } }))));
     $("#customRows").replaceChildren(type, ...CHIPS[c.kind].map(([k, label, vals]) =>
       h("div", { className: "chiprow" }, h("span", { textContent: label }), h("div", { className: "chips" },
         ...vals.map(([v, t]) => h("button", { className: "chip" + (c[k] === v ? " on" : ""), textContent: t, disabled: chipOff(k, v),
@@ -451,7 +451,7 @@ function renderOpts() {
     flag("thumbnail", cur.thumb && !noCover, toggle("thumb"), noCover),
     flag("metadata", cur.meta, toggle("meta")),
     custom && c.kind === "video" && flag("re-encode", c.recode, toggle("recode")),
-    custom && flag("artist folder", c.sort, toggle("sort")),
+    S.mode !== "video" && flag("artist folder", cur.sort, toggle("sort")),
   ].filter(Boolean));
 
   $("#dest").hidden = !sorted();
@@ -554,9 +554,16 @@ $("#remember").onclick = e => {
 $("#cmdCopy").onclick = () => { navigator.clipboard?.writeText($("#cmdText").textContent).then(() => toast("command copied")); };
 $("#goBtn").onclick = () => download();
 
+let adding = false;
 async function download() {
+  if (!info || adding) return;
+  adding = true;
+  try { await addDownload(); } finally { adding = false; }
+}
+async function addDownload() {
+  await resolve();  // the artist may have been edited a moment ago: don't send the previous one's folder
   if (!info) return;
-  const body = { opts: opts(), artist: sorted() ? $("#artist").value.trim() : "", folder: sorted() ? $("#folder").value.trim() : "",
+  const body = { opts: opts(), artist: sorted() ? $("#artist").value.trim() : "", folder: sorted() && folderDirty ? $("#folder").value.trim() : "",
     remember: !$("#rememberRow").hidden && $("#remember").classList.contains("on") };
   if (info.type === "playlist") body.entries = info.entries;
   else Object.assign(body, { url: info.url, title: info.title, thumb: info.thumb, track: info.track });
@@ -646,7 +653,7 @@ function renderTools(t, version) {
 
 /* ---------- settings ---------- */
 const saveCfg = patch => api("config", patch).then(c => { cfg = c; });
-["musicDir", "videoDir"].forEach(id => $("#" + id).onchange = e => saveCfg({ [id === "musicDir" ? "music_dir" : "video_dir"]: e.target.value }).then(() => toast("saved")).catch(err => toast(err.message)));
+["musicDir", "videoDir"].forEach(id => $("#" + id).onchange = e => saveCfg({ [id === "musicDir" ? "music_dir" : "video_dir"]: e.target.value }).then(() => toast("saved")).catch(err => { toast(low(err.message)); e.target.value = id === "musicDir" ? cfg.music_dir : cfg.video_dir; }));
 $("#autoUpd").onclick = async e => { const b = e.currentTarget; await saveCfg({ auto_update: !cfg.auto_update }); b.textContent = cfg.auto_update ? "on" : "off"; b.classList.toggle("on", cfg.auto_update); };
 $$("[data-browse]").forEach(b => b.onclick = async () => {
   const inp = $("#" + b.dataset.browse), { path } = await api("browse", { initial: inp.value });

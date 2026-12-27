@@ -115,8 +115,10 @@ def update_cfg(patch: dict) -> dict:
     with _cfg_lock:
         for key in ("music_dir", "video_dir"):
             v = patch.get(key)
-            if isinstance(v, str) and v.strip() and Path(v).is_absolute():
-                _cfg[key] = str(Path(v))
+            if isinstance(v, str):
+                if not Path(v.strip()).is_absolute():
+                    raise ValueError("Enter a full folder path.")
+                _cfg[key] = str(Path(v.strip()))
         if isinstance(patch.get("auto_update"), bool):
             _cfg["auto_update"] = patch["auto_update"]
         if isinstance(patch.get("artists"), dict):
@@ -134,14 +136,15 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f
 
 
 def norm(s: str) -> str:
-    return re.sub(r"[\W_]+", "", s.casefold())
+    s = s.casefold().strip()
+    return re.sub(r"[\W_]+", "", s) or s  # a name that's all symbols, like "!!!", only matches itself
 
 
 def safe_name(s: str, fallback: str = "") -> str:
     s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", s or "").strip().rstrip(". ")
     if s.upper().split(".")[0] in _RESERVED:
         s = "_" + s
-    return s[:120] or fallback
+    return s[:120].rstrip(". ") or fallback  # Windows drops trailing dots and spaces, so never end on one
 
 
 def safe_rel(folder: str) -> Path:
@@ -215,7 +218,7 @@ def clean_opts(raw: dict) -> dict:
         o[k] = bool(raw.get(k))
     o["mode"] = raw.get("mode") if raw.get("mode") in ("song", "video", "custom") else "song"
     if o["mode"] == "song":
-        o.update(kind="audio", sort_artist=True)
+        o.update(kind="audio", sort_artist=raw.get("sort_artist") is not False)  # off: straight into the music folder
     elif o["mode"] == "video":
         o.update(kind="video", sort_artist=False)
     return o
@@ -224,7 +227,7 @@ def clean_opts(raw: dict) -> dict:
 def build_args(o: dict) -> list[str]:
     """The format-related part of the yt-dlp command line (what the UI shows and runs)."""
     if o["mode"] == "song":
-        a = ["-f", "bestaudio", "-x", "--audio-format", "mp3"]
+        a = ["-f", "bestaudio/best", "-x", "--audio-format", "mp3"]
         return a + (["--embed-thumbnail"] if o["thumb"] else []) + (["--embed-metadata"] if o["meta"] else [])
     if o["mode"] == "video":
         a = ["-S", "res,ext:mp4:m4a", "--recode-video", "mp4"]
@@ -462,10 +465,11 @@ def refresh_tools(which: str = "all", force: bool = False) -> None:
         BIN.mkdir(exist_ok=True)
         if which in ("all", "ytdlp"):
             update_ytdlp()
-        if which in ("all", "js"):
+        # Also retry anything that failed to install earlier (e.g. the first launch was offline)
+        if which in ("all", "js") or tools["js"]["state"] == "missing":
             ensure_js()
         core_ready.set()
-        if which in ("all", "ffmpeg"):
+        if which in ("all", "ffmpeg") or tools["ffmpeg"]["state"] == "missing":
             ensure_ffmpeg(force)
     finally:
         update_busy.clear()
@@ -672,6 +676,7 @@ def install_update() -> None:
             return
         write_installs({"path": str(me), "version": rel["version"], "old": {"path": str(old), "version": VERSION}})
         u.update(msg=f"Restarting into Tube Loader {rel['version']}")
+        shutil.rmtree(work, ignore_errors=True)  # relaunch() ends the process, so the finally below won't run
         relaunch(me)
     except Exception as e:  # noqa: BLE001
         u.update(state="error", pct=None, msg=f"Update failed: {e}")
@@ -786,7 +791,7 @@ def fetch_info(url: str) -> dict:
     core_ready.wait(180)  # first launch: yt-dlp is still being downloaded
     if not YTDLP.exists():
         raise RuntimeError("yt-dlp couldn't be installed - check your internet connection, then Settings -> Check for updates.")
-    p = subprocess.run([str(YTDLP), "-J", "--no-playlist", "--flat-playlist", "--no-warnings", *js_args(), "--", url],
+    p = subprocess.run([str(YTDLP), "--encoding", "utf-8", "-J", "--no-playlist", "--flat-playlist", "--no-warnings", *js_args(), "--", url],
                        capture_output=True, timeout=120, creationflags=NOWIN, env=ENV, stdin=subprocess.DEVNULL)
     if p.returncode:
         raise RuntimeError(last_error(p.stderr.decode("utf-8", "replace")))
@@ -849,6 +854,9 @@ def run_job(j: dict) -> None:
             info = fetch_info(j["url"])
             j["artist"] = guess_artist(info)
             title, track = info.get("title") or title, info.get("track")
+            j.update(title=title, _track=track)  # a retry skips this lookup
+            if j["_cancel"]:
+                return
         folder = j["folder"] or resolve_folder(root, j["artist"])[0]
         rel = safe_rel(folder)
         dest = root / rel
@@ -860,14 +868,18 @@ def run_job(j: dict) -> None:
     if j["_cancel"]:
         return
 
-    cmd = [str(YTDLP), "--newline", "--no-mtime", "-N", "4", "--no-playlist", "--no-quiet",
+    cmd = [str(YTDLP), "--encoding", "utf-8", "--newline", "--no-mtime", "-N", "4", "--no-playlist", "--no-quiet",
            "--print", "after_move:TLFILE|%(filepath)s", *ffmpeg_args(), *js_args(), *build_args(o),
            "-P", str(dest), "-o", stem + ".%(ext)s", "--", j["url"]]
     streams, idx, err = 1, 0, ""
     with exe_lock:
+        if j["_cancel"]:  # cancelled while waiting for the lock
+            return
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=NOWIN, env=ENV, start_new_session=not WIN)
         procs[j["id"]] = proc
+        if j["_cancel"]:  # cancelled just before cancel_job() could see the process
+            kill_tree(proc)
         for raw in proc.stdout:
             line = raw.decode("utf-8", "replace").strip()
             if line.startswith("TLFILE|"):
@@ -900,7 +912,7 @@ def worker() -> None:
     tools_ready.wait()
     while True:
         j = pending.get()
-        if j["_cancel"]:
+        if j["_cancel"] or j["state"] != "queued":  # cancelled then retried: it's in the queue twice, run it once
             continue
         try:
             run_job(j)
@@ -914,8 +926,11 @@ def add_jobs(b: dict) -> int:
     o = clean_opts(b.get("opts") or {})
     root = Path(cfg_snapshot()["music_dir" if o["kind"] == "audio" else "video_dir"])
     artist, folder = (b.get("artist") or "").strip(), (b.get("folder") or "").strip()
-    if o["sort_artist"] and artist and folder and b.get("remember") and norm(folder) != norm(artist):
-        update_cfg({"artists": {**cfg_snapshot()["artists"], artist: folder}})
+    if o["sort_artist"] and artist and folder and b.get("remember"):
+        known = {k: v for k, v in cfg_snapshot()["artists"].items() if norm(k) != norm(artist)}  # replace, don't duplicate
+        if norm(folder) != norm(artist):
+            known[artist] = folder
+        update_cfg({"artists": known})
     items = b.get("entries") or [{"url": b.get("url"), "title": b.get("title"), "thumb": b.get("thumb")}]
     if o["sort_artist"] and artist and not folder:
         folder = resolve_folder(root, artist)[0]
@@ -1048,8 +1063,16 @@ def pick_folder_dialog(initial: str, out: str) -> None:
     Path(out).write_text(filedialog.askdirectory(initialdir=initial, title="Choose a folder", parent=root) or "", "utf-8")
 
 
+def visible_jobs() -> list[dict]:
+    """Everything still to do, plus the 200 most recent finished ones."""
+    with jobs_lock:
+        snap = list(jobs)
+    keep = {j["id"] for j in [j for j in snap if j["state"] not in ("queued", "running")][-200:]}
+    return [public(j) for j in snap if j["id"] in keep or j["state"] in ("queued", "running")]
+
+
 def api_state(_b):
-    return {"tools": tools, "jobs": [public(j) for j in jobs[-200:]], "busy": active(), "version": VERSION,
+    return {"tools": tools, "jobs": visible_jobs(), "busy": active(), "version": VERSION,
             "app": {k: v for k, v in app_update.items() if not k.startswith("_")}, "old_copy": old_copy,
             "trash": "Trash" if MAC else "Recycle Bin"}
 
@@ -1334,9 +1357,10 @@ def main() -> None:
     threading.Thread(target=watchdog, args=(server,), daemon=True).start()
     serving = threading.Thread(target=server.serve_forever)
     serving.start()
-    if run_window(f"http://127.0.0.1:{server.server_address[1]}/") and MAC:
+    native = run_window(f"http://127.0.0.1:{server.server_address[1]}/")
+    if native and MAC:
         quit_now()
-    if not bye_at:
+    if native and not bye_at:  # in the browser the page says goodbye itself, and may still be opening
         bye_at = time.time()  # window closed: finish any downloads, then the watchdog stops the server
     serving.join()
 

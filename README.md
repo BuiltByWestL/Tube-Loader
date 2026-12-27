@@ -41,7 +41,7 @@
 
 - **One file.** No prereqs to install. Tube Loader fetches what it needs and skips anything you already have.
 - **Always up to date.** Checks for a new yt-dlp and Tube Loader every launch, so downloads keep working when YouTube changes. Updates in-app.
-- **Songs sort themselves.** MP3s with cover art land in a folder named after the artist. If the folder exists, it's reused.
+- **Songs sort themselves.** MP3s with cover art land in a folder named after the artist. If the folder exists, it's reused. Prefer one big folder? Turn artist folders off.
 - **Your folder names stick.** Tell it once that Tame Impala goes in `ti`, and every future download goes there.
 - **Full control when you want it.** Pick the format, resolution and codecs, and see the exact yt-dlp command being run.
 - **Playlists and a queue.** Paste a playlist and each song is sorted on its own. Cancel, retry and keep going.
@@ -99,7 +99,7 @@ If Tube Loader can't replace itself, for example because it's in a folder that n
 
 | Mode | What you get | yt-dlp arguments |
 |---|---|---|
-| **Song** | MP3 with cover art, in an artist folder | `-f bestaudio -x --audio-format mp3 --embed-thumbnail` |
+| **Song** | MP3 with cover art, in an artist folder or straight in your Music folder | `-f bestaudio/best -x --audio-format mp3 --embed-thumbnail` |
 | **Video** | Best quality MP4 | `-S res,ext:mp4:m4a --recode-video mp4` |
 | **Custom** | Audio: mp3, m4a, opus, ogg, flac, wav, aac or original. Video: mp4, mkv or webm, with resolution and codec choices | Built from your choices and shown in the app |
 
@@ -112,6 +112,8 @@ Songs go to `<Music folder>/<Artist>/`.
 1. The artist comes from the video's metadata, then an "Artist - Title" title, then the channel name. You can edit it before downloading.
 2. If a folder for that artist already exists, in any capitalisation, it's reused. Otherwise it's created.
 3. To send an artist somewhere specific, change the **folder** box and leave **remember** on. Manage the list on the **artists** tab.
+
+To save straight into the Music folder instead, turn off **artist folder** under the song before downloading. Tube Loader remembers the choice. Files are then named after the video's title.
 
 ## What it installs
 
