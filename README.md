@@ -7,7 +7,7 @@
 
 <p align="center">
   A small, fast YouTube downloader for Windows and Mac.<br>
-  Paste a link, clickd download, done. Nothing to install.
+  Paste a link, click download, done. Nothing to install.
 </p>
 
 <p align="center">
