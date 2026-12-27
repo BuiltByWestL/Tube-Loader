@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <sub>Windows 10 / 11 · 24 MB &nbsp;|&nbsp; macOS, Apple Silicon and Intel · 26 MB · <a href="https://github.com/BuiltByWestL/Tube-Loader/releases">all releases</a></sub>
+  <sub>Windows 10 / 11 · 16 MB &nbsp;|&nbsp; macOS, Apple Silicon and Intel · 26 MB · <a href="https://github.com/BuiltByWestL/Tube-Loader/releases">all releases</a></sub>
 </p>
 
 <p align="center">
