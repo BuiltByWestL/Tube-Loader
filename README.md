@@ -91,7 +91,9 @@ Music saves to your Music folder and videos to your Movies folder. You can chang
 
 Tube Loader checks for a new version when it starts and offers to update. Updating downloads the new version, checks it against the release's SHA-256, swaps it in and restarts. Turn the check off in **settings → updates**.
 
-The old version isn't deleted. It's renamed, for example to `TubeLoader 1.3.0.exe` or `Tube Loader 1.3.0.app`, and the new version asks whether to move it to the Recycle Bin or Trash, or keep it. It asks the same if you download a newer copy yourself and run it from somewhere else.
+The old version isn't deleted. It's renamed, for example to `TubeLoader 1.3.1.exe` or `Tube Loader 1.3.1.app`, and the new version asks whether to move it to the Recycle Bin or Trash, or keep it. It asks the same if you download a newer copy yourself and run it from somewhere else.
+
+On Windows the new version is test-run before anything is replaced. If it won't start, or antivirus blocks it, you stay on the version you have.
 
 If Tube Loader can't replace itself, for example because it's in a folder that needs admin rights, it saves the new version to Downloads instead.
 

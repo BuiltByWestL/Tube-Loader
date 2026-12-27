@@ -46,7 +46,7 @@ YTDLP = LOCAL_YTDLP  # re-pointed by locate_ytdlp() when a copy already exists o
 CONFIG_FILE = DATA / "config.json"
 INSTANCE_FILE = DATA / "instance.json"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 UA = f"TubeLoader/{VERSION}"
 TOKEN = secrets.token_urlsafe(24)
 if MAC:  # apps opened from Finder get a bare PATH; also look where Homebrew and MacPorts install tools
@@ -574,10 +574,45 @@ def unique(p: Path) -> Path:
     return q
 
 
+def fresh_env() -> dict:
+    """A child of a one-file app inherits its unpack-folder settings: tell another exe to start fresh."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI"))}, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+
+
+class WontRun(RuntimeError):
+    """The new version can't be started on this PC, so keep the one that works."""
+
+
+def wont_run(e: object) -> WontRun:
+    if getattr(e, "winerror", None) in (225, 226):  # ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED
+        return WontRun(f"Windows Security blocked the new version, so nothing was changed. You're still on {VERSION}")
+    return WontRun(f"the new version wouldn't start ({e}), so nothing was changed. You're still on {VERSION}")
+
+
+def self_test(exe: Path) -> None:
+    """Start the new exe once before relying on it: antivirus may block it, or it may not run on this PC."""
+    try:
+        code = subprocess.run([str(exe), "--self-test"], env=fresh_env(), stdin=subprocess.DEVNULL, timeout=90).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        raise wont_run(e) from e
+    if code:
+        raise wont_run(f"exit code {code}")
+
+
 def swap_in_windows(me: Path, new: Path) -> Path:
     """Put the new exe where this one is. A running exe can be renamed, so this one steps aside."""
     staged = me.with_name(f"{me.stem}.update{me.suffix}")
-    shutil.copyfile(new, staged)  # fails here, before touching anything, if the folder isn't writable
+    try:
+        shutil.copyfile(new, staged)  # fails here, before touching anything, if the folder isn't writable
+        self_test(staged)
+    except BaseException as e:
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if getattr(e, "winerror", None) in (225, 226):
+            raise wont_run(e) from e
+        raise
     old = unique(me.with_name(f"{me.stem} {VERSION}{me.suffix}"))
     os.replace(me, old)
     try:
@@ -629,11 +664,14 @@ def relaunch(me: Path) -> None:
     if MAC:
         subprocess.Popen(["open", "-n", str(me), "--args", *args])
     else:
-        # A child of a one-file app inherits its unpack-folder settings: tell the new exe to start fresh
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI"))}
-        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        subprocess.Popen([str(me), *args], env=env, close_fds=True, stdin=subprocess.DEVNULL,
-                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        try:
+            new = subprocess.Popen([str(me), *args], env=fresh_env(), close_fds=True, stdin=subprocess.DEVNULL,
+                                   creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        except OSError as e:
+            raise wont_run(e) from e
+        time.sleep(2)
+        if new.poll() is not None:  # it should be waiting for this copy to quit
+            raise wont_run(f"exit code {new.returncode}")
     time.sleep(0.5)
     quit_now()
 
@@ -677,7 +715,12 @@ def install_update() -> None:
         write_installs({"path": str(me), "version": rel["version"], "old": {"path": str(old), "version": VERSION}})
         u.update(msg=f"Restarting into Tube Loader {rel['version']}")
         shutil.rmtree(work, ignore_errors=True)  # relaunch() ends the process, so the finally below won't run
-        relaunch(me)
+        try:
+            relaunch(me)
+        except WontRun:  # put the working version back
+            os.replace(old, me)
+            write_installs({"path": str(me), "version": VERSION})
+            raise
     except Exception as e:  # noqa: BLE001
         u.update(state="error", pct=None, msg=f"Update failed: {e}")
     finally:
@@ -1341,6 +1384,8 @@ def watchdog(server: ThreadingHTTPServer) -> None:
 
 def main() -> None:
     global bye_at
+    if sys.argv[1:] == ["--self-test"]:  # an older version checking that this one starts, before switching to it
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--pick-folder":
         return pick_folder_dialog(sys.argv[2], sys.argv[3])
     if len(sys.argv) >= 3 and sys.argv[1] == "--after" and sys.argv[2].isdigit():

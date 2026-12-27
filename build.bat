@@ -6,7 +6,8 @@ rem A clean environment keeps unrelated packages (numpy, Pillow...) on this PC o
 python -m venv --clear build\venv-win || exit /b 1
 set "PY=build\venv-win\Scripts\python.exe"
 "%PY%" -m pip install --quiet --upgrade pyinstaller pywebview || exit /b 1
-"%PY%" -m PyInstaller --noconfirm --clean --onefile --noconsole --name TubeLoader --icon icon.ico ^
+"%PY%" version_info.py build\version_info.txt || exit /b 1
+"%PY%" -m PyInstaller --noconfirm --clean --onefile --noconsole --name TubeLoader --icon icon.ico --version-file build\version_info.txt ^
   --add-data "ui;ui" TubeLoader.pyw || exit /b 1
 echo.
 echo Built: %~dp0dist\TubeLoader.exe
