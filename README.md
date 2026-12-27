@@ -44,7 +44,7 @@
 - **Songs sort themselves.** MP3s with cover art land in a folder named after the artist. If the folder exists, it's reused. Prefer one big folder? Turn artist folders off.
 - **Your folder names stick.** Tell it once that Tame Impala goes in `ti`, and every future download goes there.
 - **Full control when you want it.** Pick the format, resolution and codecs, and see the exact yt-dlp command being run.
-- **Playlists and a queue.** Paste a playlist and each song is sorted on its own. Cancel, retry and keep going.
+- **Playlists and a queue.** Paste a playlist, untick anything you don't want, and each song is sorted on its own. If a video's link is part of a playlist, one click gets the whole thing. Cancel, retry and keep going.
 - **Private.** Everything runs locally on your computer.
 - **Useful anywhere.** Over 1,700 supported sites, listed at https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md
 
@@ -91,7 +91,7 @@ Music saves to your Music folder and videos to your Movies folder. You can chang
 
 Tube Loader checks for a new version when it starts and offers to update. Updating downloads the new version, checks it against the release's SHA-256, swaps it in and restarts. Turn the check off in **settings → updates**.
 
-The old version isn't deleted. It's renamed, for example to `TubeLoader 1.2.1.exe` or `Tube Loader 1.2.1.app`, and the new version asks whether to move it to the Recycle Bin or Trash, or keep it. It asks the same if you download a newer copy yourself and run it from somewhere else.
+The old version isn't deleted. It's renamed, for example to `TubeLoader 1.3.0.exe` or `Tube Loader 1.3.0.app`, and the new version asks whether to move it to the Recycle Bin or Trash, or keep it. It asks the same if you download a newer copy yourself and run it from somewhere else.
 
 If Tube Loader can't replace itself, for example because it's in a folder that needs admin rights, it saves the new version to Downloads instead.
 

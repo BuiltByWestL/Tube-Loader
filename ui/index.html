@@ -109,6 +109,16 @@ main { flex: 1; min-width: 0; position: relative; height: 100%; }
 .chip:disabled { opacity: .35; cursor: default; background: var(--btn); color: var(--fg); }
 .chip svg.i { width: 13px; height: 13px; stroke-width: 2.6; }
 
+/* playlist picker */
+.plhead { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+.plhead div { display: flex; gap: 12px; }
+.pllist { margin-top: 6px; max-height: 232px; overflow-y: auto; border-radius: 9px; background: var(--bg); box-shadow: 0 0 0 1.5px var(--line) inset; padding: 5px; }
+.pllist label { display: flex; align-items: center; gap: 9px; padding: 5px 7px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.pllist label:hover { background: var(--btn); }
+.pllist input { accent-color: var(--fg); margin: 0; flex: none; }
+.pllist span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pllist label:not(:has(:checked)) span, .pllist small { color: var(--muted); }
+
 /* preview */
 .card { margin-top: 14px; border-radius: 14px; background: var(--side); padding: 14px; box-shadow: var(--ring); animation: rise .18s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -272,6 +282,11 @@ main { flex: 1; min-width: 0; position: relative; height: 100%; }
           <div class="preview">
             <img id="pvThumb" alt="">
             <div style="min-width:0"><div class="t" id="pvTitle"></div><div class="sub" id="pvSub"></div></div>
+          </div>
+          <button class="btn wide" id="wholePl" hidden>this video is in a playlist. get the whole playlist</button>
+          <div id="plBox" hidden>
+            <div class="plhead"><span id="plCount"></span><div><button class="link" id="plAll">all</button><button class="link" id="plNone">none</button></div></div>
+            <div class="pllist" id="plList"></div>
           </div>
           <div class="flags" id="flags"></div>
           <div class="dest" id="dest">
@@ -457,7 +472,7 @@ function renderOpts() {
   $("#dest").hidden = !sorted();
   const playlist = info?.type === "playlist";
   $("#artist").placeholder = playlist ? "auto-detect per song" : "";
-  $("#goText").textContent = playlist ? `download ${info.count} items` : "download";
+  syncPicks();
   updateCmd(); resolve();
 }
 
@@ -479,6 +494,28 @@ async function resolve() {
 }
 const resolveSoon = debounce(resolve, 200);
 
+/* ---------- playlists ---------- */
+const picked = () => info.entries.filter(e => !e.off);
+const inPlaylist = u => /(youtube\.com|youtu\.be)\/.*[?&]list=[\w-]+/i.test(u);
+function syncPicks() {
+  const playlist = info?.type === "playlist", n = playlist ? picked().length : 1;
+  $("#goText").textContent = !playlist ? "download" : n ? `download ${n} item${n === 1 ? "" : "s"}` : "nothing selected";
+  $("#goBtn").disabled = !n;
+  if (playlist) $("#plCount").textContent = `${n} of ${info.count} selected` + (info.gone ? ` · ${info.gone} unavailable` : "");
+}
+function renderPlaylist() {
+  const playlist = info.type === "playlist";
+  $("#wholePl").hidden = playlist || !inPlaylist(fetchedUrl);
+  $("#plBox").hidden = !playlist;
+  $("#plList").replaceChildren(...(playlist ? info.entries : []).map((e, i) =>
+    h("label", { title: e.title }, h("input", { type: "checkbox", checked: !e.off, onchange: ev => { e.off = !ev.target.checked; syncPicks(); } }),
+      h("small", { textContent: i + 1 }), h("span", { textContent: e.title }), h("small", { textContent: fmtDur(e.duration) }))));
+}
+function pickAll(on) { info.entries.forEach(e => e.off = !on); $$("#plList input").forEach(c => c.checked = on); syncPicks(); }
+$("#plAll").onclick = () => pickAll(true);
+$("#plNone").onclick = () => pickAll(false);
+$("#wholePl").onclick = () => doFetch(true);
+
 /* ---------- fetch ---------- */
 function setBusy(b) {
   $("#lead").replaceChildren(b ? h("span", { className: "spin" }) : ic("link"));
@@ -491,27 +528,28 @@ function syncGo() {
   $("#goArrow").hidden = !ready;
   $("#goArrow").title = info ? "Download" : "Fetch";
 }
-async function doFetch() {
+async function doFetch(playlist = false) {
   const url = $("#url").value.trim();
   if (!url) return;
   const seq = ++fetchSeq;
-  $("#err").hidden = true; setBusy(true);
+  $("#err").hidden = true; setBusy(true); $("#wholePl").disabled = true;
   try {
-    const r = await api("info", { url });
+    const r = await api("info", { url, playlist });
     if (seq !== fetchSeq) return;
     info = r; fetchedUrl = url; folderDirty = false;
     $("#pvThumb").src = info.thumb || ""; $("#pvThumb").style.visibility = info.thumb ? "visible" : "hidden";
     $("#pvTitle").textContent = info.title;
-    $("#pvSub").textContent = info.type === "playlist" ? ["playlist", `${info.count} items`, info.uploader].filter(Boolean).join(" · ") : [info.uploader, fmtDur(info.duration)].filter(Boolean).join(" · ");
+    $("#pvSub").textContent = info.type === "playlist" ? ["playlist", `${info.count} item${info.count === 1 ? "" : "s"}`, info.uploader].filter(Boolean).join(" · ") : [info.uploader, fmtDur(info.duration)].filter(Boolean).join(" · ");
     $("#artist").value = info.type === "video" ? info.artist : "";
     $("#folder").value = "";
     $("#card").hidden = false; $("#center").classList.add("top");
-    renderOpts(); syncGo();
+    renderPlaylist(); renderOpts(); syncGo();
   } catch (e) {
     if (seq !== fetchSeq) return;
-    hideCard(); showError(e.message);
+    if (!playlist) hideCard();  // the video on its own can still be downloaded
+    showError(e.message);
   }
-  setBusy(false);
+  setBusy(false); $("#wholePl").disabled = false;
 }
 const submit = () => (info && $("#url").value.trim() === fetchedUrl) ? download() : doFetch();
 $("#goArrow").onclick = submit;
@@ -562,13 +600,14 @@ async function download() {
 }
 async function addDownload() {
   await resolve();  // the artist may have been edited a moment ago: don't send the previous one's folder
-  if (!info) return;
+  if (!info || $("#goBtn").disabled) return;
   const body = { opts: opts(), artist: sorted() ? $("#artist").value.trim() : "", folder: sorted() && folderDirty ? $("#folder").value.trim() : "",
     remember: !$("#rememberRow").hidden && $("#remember").classList.contains("on") };
-  if (info.type === "playlist") body.entries = info.entries;
+  if (info.type === "playlist") body.entries = picked();
   else Object.assign(body, { url: info.url, title: info.title, thumb: info.thumb, track: info.track });
   try {
-    await api("add", body);
+    const { added } = await api("add", body);
+    if (body.entries?.length > added) toast(`added the first ${added} items`);
     $("#url").value = ""; hideCard(); syncGo(); $("#url").focus();
     await poll(); openQueue();
   } catch (e) { showError(e.message); }

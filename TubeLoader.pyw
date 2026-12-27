@@ -46,7 +46,7 @@ YTDLP = LOCAL_YTDLP  # re-pointed by locate_ytdlp() when a copy already exists o
 CONFIG_FILE = DATA / "config.json"
 INSTANCE_FILE = DATA / "instance.json"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 UA = f"TubeLoader/{VERSION}"
 TOKEN = secrets.token_urlsafe(24)
 if MAC:  # apps opened from Finder get a bare PATH; also look where Homebrew and MacPorts install tools
@@ -787,11 +787,13 @@ def last_error(text: str) -> str:
     return re.sub(r"^\[[\w:]+\]\s*", "", errs[-1]) if errs else (text.strip().splitlines() or ["yt-dlp failed"])[-1]
 
 
-def fetch_info(url: str) -> dict:
+def fetch_info(url: str, playlist: bool = False) -> dict:
+    """playlist: for a link to a video inside a playlist, look up the whole playlist instead of the video."""
     core_ready.wait(180)  # first launch: yt-dlp is still being downloaded
     if not YTDLP.exists():
         raise RuntimeError("yt-dlp couldn't be installed - check your internet connection, then Settings -> Check for updates.")
-    p = subprocess.run([str(YTDLP), "--encoding", "utf-8", "-J", "--no-playlist", "--flat-playlist", "--no-warnings", *js_args(), "--", url],
+    p = subprocess.run([str(YTDLP), "--encoding", "utf-8", "-J", "--yes-playlist" if playlist else "--no-playlist",
+                        "--flat-playlist", "--no-warnings", *js_args(), "--", url],
                        capture_output=True, timeout=120, creationflags=NOWIN, env=ENV, stdin=subprocess.DEVNULL)
     if p.returncode:
         raise RuntimeError(last_error(p.stderr.decode("utf-8", "replace")))
@@ -800,16 +802,20 @@ def fetch_info(url: str) -> dict:
 
 def summarize(info: dict, url: str) -> dict:
     if info.get("_type") == "playlist":
-        entries = []
+        entries, gone = [], 0
         for e in info.get("entries") or []:
             if not e:
+                continue
+            if e.get("title") in ("[Private video]", "[Deleted video]"):
+                gone += 1
                 continue
             u = e.get("url") or ""
             if not u.startswith("http"):
                 u = f"https://www.youtube.com/watch?v={e.get('id')}"
-            entries.append({"url": u, "title": e.get("title") or u, "thumb": (e.get("thumbnails") or [{}])[-1].get("url")})
+            entries.append({"url": u, "title": e.get("title") or u, "duration": e.get("duration"),
+                            "thumb": (e.get("thumbnails") or [{}])[-1].get("url")})
         thumb = (info.get("thumbnails") or [{}])[-1].get("url") or (entries[0]["thumb"] if entries else None)
-        return {"type": "playlist", "title": info.get("title") or "Playlist", "count": len(entries), "entries": entries,
+        return {"type": "playlist", "title": info.get("title") or "Playlist", "count": len(entries), "gone": gone, "entries": entries,
                 "uploader": info.get("uploader") or info.get("channel") or "", "thumb": thumb}
     return {"type": "video", "title": info.get("title") or url, "uploader": info.get("channel") or info.get("uploader") or "",
             "duration": info.get("duration"), "thumb": info.get("thumbnail"), "artist": guess_artist(info),
@@ -1079,7 +1085,7 @@ def api_state(_b):
 
 def api_info(b):
     url = clean_url(b.get("url"))
-    return summarize(fetch_info(url), url)
+    return summarize(fetch_info(url, bool(b.get("playlist"))), url)
 
 
 def api_resolve(b):
